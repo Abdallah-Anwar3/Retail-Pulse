@@ -96,3 +96,26 @@ def probability_table(df, country="United Kingdom"):
         f"P({country} | Cancelled)": p_intersection / p_a if p_a else np.nan,
         f"P(Cancelled OR {country})": p_a + p_b - p_intersection,
     }
+
+
+def iqr_outlier_count(series):
+    """Count IQR outliers in a numeric series (lecture 3 diagnostic).
+
+    Returns (count, lower, upper) with Q1/Q3 quartiles, IQR = Q3 - Q1,
+    lower = Q1 - 1.5*IQR, upper = Q3 + 1.5*IQR. Outliers are counted
+    only — the caller never removes rows. A constant series (IQR = 0)
+    has no spread, so its outlier count is 0 and the bounds equal the
+    constant value instead of dividing by zero.
+    """
+    values = pd.to_numeric(series, errors="coerce").dropna()
+    if values.empty:
+        return (0, float("nan"), float("nan"))
+    q1 = float(values.quantile(0.25))
+    q3 = float(values.quantile(0.75))
+    iqr = q3 - q1
+    if iqr == 0:
+        return (0, q1, q3)
+    lower = q1 - 1.5 * iqr
+    upper = q3 + 1.5 * iqr
+    count = int(((values < lower) | (values > upper)).sum())
+    return (count, lower, upper)

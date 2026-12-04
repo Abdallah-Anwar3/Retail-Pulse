@@ -128,15 +128,15 @@ Register a second user and confirm the first user's records are not visible.
 
 ## Concepts from seven lectures
 
-| Lecture                    | Implemented examples                                                              |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| 1 — Data Analytics         | Sales questions and business KPIs                                                 |
-| 2 — Understanding Data     | Excel load, DataFrame, basic statistics                                           |
-| 3 — Data Preprocessing     | Missing values, duplicate diagnostics, type conversions, valid-sales filtering    |
-| 4 — Skewness & Kurtosis    | Pandas `skew()` / `kurt()`                                                        |
-| 5 — Visualization          | Line, bar, histogram, box, scatter                                                |
-| 6 — Grouping & Aggregation | `groupby`, `agg`, `sum`, `mean`, `count`                                          |
-| 7 — Probability            | Complement, addition, conditional probability and Bayes using invoice frequencies |
+| Lecture                    | Implemented examples                                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1 — Data Analytics         | Sales questions and business KPIs                                                                                              |
+| 2 — Understanding Data     | Excel load, DataFrame, basic statistics                                                                                        |
+| 3 — Data Preprocessing     | Missing values, duplicate diagnostics, type conversions, valid-sales filtering, IQR outlier diagnostics (counted, not removed) |
+| 4 — Skewness & Kurtosis    | Pandas `skew()` / `kurt()`                                                                                                     |
+| 5 — Visualization          | Line, bar, histogram, box, scatter, correlation heatmap, pie chart, area chart                                                 |
+| 6 — Grouping & Aggregation | `groupby`, `agg`, `sum`, `mean`, `count`                                                                                       |
+| 7 — Probability            | Complement, addition, conditional probability and Bayes using invoice frequencies                                              |
 
 ## Data rules and limitations
 
@@ -159,7 +159,7 @@ Register a second user and confirm the first user's records are not visible.
 app.py                 Streamlit UI, login gate, per-user pages
 auth.py                Salted password hashing and account rules
 database.py            SQL Server data access, users, per-user sales
-analysis.py            Pandas analytics and probability
+analysis.py            Pandas analytics and probability (modified in this pack: IQR outlier diagnostics)
 seed_data.py           Full import, batched and resumable
 sql/schema.sql         Create/upgrade SQL Server schema (incl. Users)
 data/README.md         Original dataset attribution

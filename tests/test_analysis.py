@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from analysis import (
+    iqr_outlier_count,
     kpis,
     monthly_revenue,
     prepare,
@@ -88,3 +89,20 @@ def test_probability_table_complement_addition_bayes(frame):
     assert table["P(Cancelled OR United Kingdom)"] == pytest.approx(p_a + p_b - p_both)  # addition
     # Bayes identity: P(A|B) * P(B) == P(B|A) * P(A).
     assert table["P(Cancelled | United Kingdom)"] * p_b == pytest.approx(p_both)
+
+
+def test_iqr_outlier_count_known_series():
+    series = pd.Series([1, 2, 3, 4, 5, 6, 7, 8, 9, 100])
+    count, lower, upper = iqr_outlier_count(series)
+    # Q1 = 3.25, Q3 = 7.75, IQR = 4.5 -> bounds [-3.5, 14.5]; only 100 is outside.
+    assert count == 1
+    assert lower == pytest.approx(-3.5)
+    assert upper == pytest.approx(14.5)
+
+
+def test_iqr_outlier_count_constant_series():
+    # IQR = 0: no spread, so nothing is an outlier and nothing crashes.
+    count, lower, upper = iqr_outlier_count(pd.Series([5, 5, 5, 5]))
+    assert count == 0
+    assert lower == pytest.approx(5.0)
+    assert upper == pytest.approx(5.0)

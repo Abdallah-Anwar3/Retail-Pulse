@@ -18,7 +18,8 @@ from database import (
 )
 from analysis import (
     prepare, valid_sales, kpis, monthly_revenue, top_products,
-    sales_by_country, statistical_summary, probability_table
+    sales_by_country, statistical_summary, probability_table,
+    iqr_outlier_count
 )
 
 st.set_page_config(page_title="RetailPulse", page_icon="📊", layout="wide")
@@ -145,7 +146,11 @@ if view == "Dashboard":
         series = monthly_revenue(filtered)
         if not series.empty:
             fig, ax = plt.subplots(figsize=(7, 3.5))
-            ax.plot(series.index.astype(str), series.values, marker="o")
+            x = range(len(series))
+            ax.plot(x, series.values, marker="o")
+            ax.fill_between(x, series.values, alpha=0.3)
+            ax.set_xticks(list(x))
+            ax.set_xticklabels(series.index.astype(str))
             ax.set_ylabel("Revenue (GBP)")
             ax.tick_params(axis="x", labelrotation=45)
             fig.tight_layout()
@@ -168,6 +173,22 @@ if view == "Dashboard":
     if not products.empty:
         st.dataframe(products.rename("Revenue (GBP)").reset_index(),
                      hide_index=True, use_container_width=True)
+    st.subheader("Revenue Share by Country")
+    top_countries = sales_by_country(filtered, n=8)
+    if not top_countries.empty:
+        total_revenue = float(valid_sales(filtered)["TotalSales"].sum())
+        other_revenue = total_revenue - float(top_countries.sum())
+        labels = list(top_countries.index)
+        values = [float(v) for v in top_countries.values]
+        if other_revenue > 0:
+            labels.append("Other")
+            values.append(other_revenue)
+        fig, ax = plt.subplots(figsize=(7, 4))
+        ax.pie(values, labels=labels, autopct="%1.1f%%", startangle=90)
+        ax.axis("equal")
+        fig.tight_layout()
+        st.pyplot(fig)
+        plt.close(fig)
     st.caption("Historical data is from 2010–2011; manual demonstration entries are tagged separately.")
 
 elif view == "Data Management":
@@ -254,6 +275,11 @@ else:
     st.caption("Repeated item rows may be legitimate. These counts are diagnostics; rows are not silently removed.")
     s = valid_sales(raw)
     if not s.empty:
+        out_count, out_lower, out_upper = iqr_outlier_count(s["Quantity"])
+        st.write("**Outlier diagnostics (IQR rule): Quantity**")
+        st.metric("IQR outliers (Quantity)", f"{out_count:,}")
+        st.caption(f"Bounds: Q1 − 1.5×IQR = {out_lower:,.2f}, Q3 + 1.5×IQR = {out_upper:,.2f}. "
+                   "Outliers are counted only — no rows are removed.")
         st.write("**Pandas statistical summary**")
         stats = statistical_summary(raw)
         st.dataframe(pd.DataFrame({"Statistic": list(stats), "Value": list(stats.values())}),
@@ -278,6 +304,13 @@ else:
                         x="UnitPrice", y="Quantity", alpha=.5, ax=ax)
         st.pyplot(fig)
         plt.close(fig)
+        st.write("**Correlation Heatmap: Quantity, Unit Price, Total Sales**")
+        fig, ax = plt.subplots(figsize=(6, 4))
+        sns.heatmap(s[["Quantity", "UnitPrice", "TotalSales"]].corr(),
+                    annot=True, fmt=".2f", cmap="Blues", ax=ax)
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption("Correlation between the three numeric columns (1.00 = perfect positive correlation).")
         st.write("**Grouping and aggregation: Sales by Country**")
         by_country = (s.groupby("Country").agg(
             Sales=("TotalSales", "sum"), Average_Quantity=("Quantity", "mean"),

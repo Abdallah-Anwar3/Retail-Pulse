@@ -1,4 +1,8 @@
-"""Run sql/schema.sql without SSMS (uses the same .env as the app)."""
+"""Run sql/schema.sql without SSMS (uses the same .env as the app).
+
+Usage (from the project folder):
+    .\\.venv\\Scripts\\python.exe run_schema.py
+"""
 import os
 import re
 import sys
@@ -38,6 +42,7 @@ def main():
     cur = conn.cursor()
     for i, batch in enumerate(batches, 1):
         cur.execute(batch)
+        # Drain every result set so the next batch can run.
         while True:
             if cur.description is not None:
                 cur.fetchall()
