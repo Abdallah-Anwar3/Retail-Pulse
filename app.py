@@ -1,11 +1,21 @@
 """RetailPulse: three-page university Data Analysis dashboard."""
+
 from datetime import datetime
+
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 import streamlit as st
 
-from database import load_sales, add_sale, update_sale
+from database import (
+    delete_sale,
+    load_my_manual_sales,
+    load_sales,
+    add_sale,
+    register_user,
+    update_sale,
+    verify_user,
+)
 from analysis import (
     prepare, valid_sales, kpis, monthly_revenue, top_products,
     sales_by_country, statistical_summary, probability_table
@@ -16,23 +26,97 @@ st.title("RetailPulse | Sales Data Analysis")
 st.caption("FCI-ZU Data Analysis project • Seven-lecture practical demonstration")
 
 
+def show_auth_page():
+    """Login / register gate. Nothing else in the app runs before login."""
+    if "auth_mode" not in st.session_state:
+        st.session_state.auth_mode = "login"
+    mode = st.radio("Account", ["login", "register"], index=0 if st.session_state.auth_mode == "login" else 1,
+                    format_func=lambda x: "Login" if x == "login" else "Register a new account",
+                    horizontal=True)
+    st.session_state.auth_mode = mode
+    username = st.text_input("Username", key="auth_username")
+    password = st.text_input("Password", type="password", key="auth_password")
+    if mode == "register":
+        confirm = st.text_input("Confirm password", type="password", key="auth_confirm")
+        st.caption("Username: 3-50 characters (letters, digits, dot, underscore, hyphen). "
+                   "Password: at least 6 characters.")
+        if st.button("Create account", type="primary"):
+            if password != confirm:
+                st.error("The two passwords do not match.")
+            else:
+                try:
+                    register_user(username, password)
+                except Exception as error:
+                    st.error(str(error))
+                    st.caption("If the error mentions dbo.Users, run the updated "
+                               "sql/schema.sql in SSMS first.")
+                else:
+                    st.session_state.username = username.strip()
+                    st.success(f"Account created. Welcome, {username.strip()}!")
+                    st.rerun()
+    else:
+        if st.button("Login", type="primary"):
+            try:
+                ok = verify_user(username, password)
+            except Exception as error:
+                st.error(f"Could not check the login: {error}")
+                st.caption("If the error mentions dbo.Users, run the updated "
+                           "sql/schema.sql in SSMS first.")
+            else:
+                if ok:
+                    st.session_state.username = username.strip()
+                    st.rerun()
+                else:
+                    st.error("Invalid username or password.")
+
+
+if "username" not in st.session_state:
+    st.session_state.username = None
+
+if not st.session_state.username:
+    show_auth_page()
+    st.stop()
+
+username = st.session_state.username
+st.sidebar.success(f"Signed in as: {username}")
+if st.sidebar.button("Logout"):
+    st.session_state.username = None
+    st.session_state.auth_mode = "login"  # back to the login form, not register
+    st.cache_data.clear()
+    st.rerun()
+
+
+@st.cache_data(ttl=600)
+def load_data_cached(user):
+    """Shared dataset rows plus this user's manual rows (cached 10 minutes)."""
+    return prepare(load_sales(user))
+
+
 def get_data():
     try:
-        return prepare(load_sales())
+        return load_data_cached(username)
     except Exception as error:
         st.error("SQL Server connection failed. Check .env and run sql/schema.sql in SSMS.")
         st.code(str(error))
         st.stop()
 
 
+def refresh_data():
+    """Drop the cache so the next load re-reads the database, then reload."""
+    st.cache_data.clear()
+    st.rerun()
+
+
 raw = get_data()
 view = st.sidebar.radio("Pages", ["Dashboard", "Data Management", "Statistical Analysis"])
 st.sidebar.caption(f"Rows stored: {len(raw):,} | SQL Server")
 st.sidebar.info("Sales KPIs exclude cancelled invoices, negative quantities and zero-price items.")
+st.sidebar.caption("Course dataset rows are shared. Manual records are private: "
+                   "each user only sees the records they added themselves.")
 
 if view == "Dashboard":
     if raw.empty:
-        st.warning("No records yet. Import the sample using seed_data.py or add a sale.")
+        st.warning("No records yet. Import the full dataset using seed_data.py or add a sale.")
         st.stop()
     st.subheader("Filters")
     countries = sorted(raw["Country"].dropna().astype(str).unique())
@@ -87,6 +171,11 @@ if view == "Dashboard":
     st.caption("Historical data is from 2010–2011; manual demonstration entries are tagged separately.")
 
 elif view == "Data Management":
+    # One-time confirmation shown after add/edit/delete (the action reruns the
+    # page, so a plain st.success here would vanish before the user sees it).
+    if st.session_state.get("flash"):
+        st.success(st.session_state.flash)
+        del st.session_state.flash
     st.subheader("Add a Sales Record")
     with st.form("new_sale", clear_on_submit=True):
         c1, c2 = st.columns(2)
@@ -104,23 +193,26 @@ elif view == "Data Management":
                 invoice = "MAN-" + datetime.now().strftime("%Y%m%d%H%M%S%f")
                 add_sale(invoice, stock, description, quantity,
                          datetime.combine(sale_date, sale_time),
-                         price, customer, country)
-                st.success("Saved to SQL Server. Reopen Dashboard to see updated KPIs.")
-                st.rerun()
+                         price, customer, country, username)
+                st.session_state.flash = "Saved to SQL Server. Reopen Dashboard to see updated KPIs."
+                refresh_data()
             except Exception as error:
                 st.error(f"Could not save sale: {error}")
 
-    st.subheader("Stored Records")
-    st.dataframe(raw.sort_values("SaleID", ascending=False).head(200),
+    my_records = load_my_manual_sales(username)
+    st.subheader("My Stored Records")
+    st.caption("Only the records you added yourself. Other users' records are never shown here.")
+    st.dataframe(my_records.sort_values("SaleID", ascending=False).head(200)
+                 if not my_records.empty else my_records,
                  hide_index=True, use_container_width=True)
-    st.caption("Showing the 200 most recently added rows. No records are deleted automatically.")
+    st.caption("Showing your 200 most recently added rows. No records are deleted automatically.")
 
-    if not raw.empty:
-        st.subheader("Edit an Existing Record")
-        sale_ids = raw["SaleID"].astype(int).tolist()
+    if not my_records.empty:
+        st.subheader("Edit One of My Records")
+        sale_ids = my_records["SaleID"].astype(int).tolist()
         selected_id = st.selectbox("Select SaleID", sale_ids,
                                   format_func=lambda x: f"SaleID {x}")
-        item = raw.loc[raw["SaleID"] == selected_id].iloc[0]
+        item = my_records.loc[my_records["SaleID"] == selected_id].iloc[0]
         with st.form("edit_sale"):
             new_description = st.text_input("Description", value=str(item["Description"]) if pd.notna(item["Description"]) else "")
             new_quantity = st.number_input("Quantity (negative for imported cancellation/return)",
@@ -130,16 +222,29 @@ elif view == "Data Management":
             new_country = st.text_input("Country", value=str(item["Country"]))
             if st.form_submit_button("Update Selected Record"):
                 try:
-                    update_sale(selected_id, new_description, new_quantity, new_price, new_country)
-                    st.success("Saved changes to SQL Server.")
-                    st.rerun()
+                    update_sale(selected_id, new_description, new_quantity, new_price, new_country, username)
+                    st.session_state.flash = "Saved changes to SQL Server."
+                    refresh_data()
                 except Exception as error:
                     st.error(f"Update failed: {error}")
+
+        st.subheader("Delete One of My Records")
+        delete_id = st.selectbox("Select SaleID to delete", sale_ids,
+                                 format_func=lambda x: f"SaleID {x}", key="delete_sale_id")
+        confirm_delete = st.checkbox("I understand this record will be permanently deleted.",
+                                     key="confirm_delete")
+        if st.button("Delete Selected Record", disabled=not confirm_delete):
+            try:
+                delete_sale(delete_id, username)
+                st.session_state.flash = f"SaleID {delete_id} deleted."
+                refresh_data()
+            except Exception as error:
+                st.error(f"Delete failed: {error}")
 
 else:
     st.subheader("Exploratory Data Analysis")
     if raw.empty:
-        st.warning("Import sample data or add a sale first.")
+        st.warning("Import the full dataset or add a sale first.")
         st.stop()
     st.write("**Data quality:** pandas `isnull()`, `duplicated()`, `describe()`.")
     q1, q2, q3 = st.columns(3)

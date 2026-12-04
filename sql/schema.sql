@@ -77,6 +77,41 @@ BEGIN
 END;
 GO
 
+-- Login page: one row per registered user. Passwords are stored only as
+-- salted SHA-256 hashes (see auth.py); never store a plain-text password.
+IF OBJECT_ID(N'dbo.Users', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Users (
+        UserID       INT IDENTITY(1,1) PRIMARY KEY,
+        Username     NVARCHAR(50) NOT NULL UNIQUE,
+        PasswordHash NVARCHAR(200) NOT NULL,
+        CreatedAt    DATETIME2(0) NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END;
+GO
+
+-- Per-user rule: a manual row belongs to exactly one user. Dataset rows keep
+-- OwnerUsername NULL and stay shared course data for every logged-in user.
+-- Manual rows created before this upgrade keep OwnerUsername NULL and are
+-- not shown under any user; re-add them under the right account if needed.
+IF COL_LENGTH(N'dbo.Sales', N'OwnerUsername') IS NULL
+BEGIN
+    ALTER TABLE dbo.Sales ADD OwnerUsername NVARCHAR(50) NULL;
+END;
+GO
+
+-- Index the per-user filter so "my records" stays fast as rows grow.
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.Sales', N'U')
+      AND name = N'IX_Sales_OwnerUsername'
+)
+BEGIN
+    CREATE NONCLUSTERED INDEX IX_Sales_OwnerUsername
+        ON dbo.Sales (OwnerUsername);
+END;
+GO
+
 -- Final verification
 SELECT
     DB_NAME() AS DatabaseName,
@@ -98,3 +133,12 @@ SELECT
 FROM sys.indexes
 WHERE object_id = OBJECT_ID(N'dbo.Sales', N'U')
   AND name = N'UX_Sales_SourceRowIndex';
+
+SELECT COUNT(*) AS RegisteredUsers FROM dbo.Users;
+
+SELECT
+    c.name AS ColumnName,
+    TYPE_NAME(c.user_type_id) AS DataType
+FROM sys.columns AS c
+WHERE c.object_id = OBJECT_ID(N'dbo.Sales', N'U')
+  AND c.name = N'OwnerUsername';

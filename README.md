@@ -13,13 +13,32 @@ Microsoft SQL Server Express · pyodbc
 
 ## Application pages
 
-1. **Dashboard:** Revenue, unique invoices, units sold, known customers,
+1. **Login / Register:** every user has their own account. The course dataset
+   is shared course data every logged-in user analyses; the sales records a
+   user adds are private to that user only (see "Accounts and private data").
+2. **Dashboard:** Revenue, unique invoices, units sold, known customers,
    monthly trend, country and product breakdown, date/country filters.
-2. **Data Management:** Add and edit sales records, save to SQL Server, and
-   read saved transactions after restarting.
-3. **Statistical Analysis:** Missing/duplicate diagnostics, mean, median,
+3. **Data Management:** Add, edit and delete your own sales records, save to
+   SQL Server, and read your saved transactions after restarting.
+4. **Statistical Analysis:** Missing/duplicate diagnostics, mean, median,
    standard deviation, skewness, excess kurtosis, Matplotlib/Seaborn plots,
    groupby aggregations, and invoice-level empirical probabilities.
+
+## Accounts and private data
+
+- Register from the login page (username: 3–50 characters, letters, digits,
+  dot, underscore or hyphen; password: at least 6 characters). Passwords are
+  stored only as salted SHA-256 hashes in `dbo.Users` — never in plain text
+  (see `auth.py`).
+- **Shared:** the imported UCI dataset rows (`Source='dataset'`) are the same
+  course data for every user, and the Dashboard and Statistical Analysis pages
+  analyse them for everyone.
+- **Private:** every record you add through Data Management is saved with your
+  username (`OwnerUsername`). You only ever see, edit or delete your own
+  manual records; other users' records are never shown to you. Dataset rows
+  cannot be edited or deleted from the app.
+- Log out from the sidebar. Manual rows added before the `OwnerUsername`
+  upgrade keep a NULL owner and are not shown under any user.
 
 ## Setup on Windows
 
@@ -54,6 +73,8 @@ exists**: the original table rejected negative prices, while the complete
 source has two such records. The updated script safely expands UnitPrice to
 `DECIMAL(18,6)`, removes the old price restriction, and adds a row-source
 tracking column to resume interrupted imports. It does not delete existing sales.
+It also creates the `dbo.Users` table and the `OwnerUsername` column used by
+the login page; run it again after upgrading from a version without them.
 
 ### 2. Import the FULL original dataset
 
@@ -100,21 +121,22 @@ separately as `Source='manual'`.
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Verify: Add a positive-price sale in **Data Management**, open the Dashboard
-to view updated KPIs, restart the app and confirm the sale persists. You can
-edit the record and confirm the change remains after restart.
+Verify: Register a user, add a positive-price sale in **Data Management**,
+open the Dashboard to view updated KPIs, restart the app and confirm the sale
+persists. You can edit the record and confirm the change remains after restart.
+Register a second user and confirm the first user's records are not visible.
 
 ## Concepts from seven lectures
 
-| Lecture | Implemented examples |
-|---|---|
-| 1 — Data Analytics | Sales questions and business KPIs |
-| 2 — Understanding Data | Excel load, DataFrame, basic statistics |
-| 3 — Data Preprocessing | Missing values, duplicate diagnostics, type conversions, valid-sales filtering |
-| 4 — Skewness & Kurtosis | Pandas `skew()` / `kurt()` |
-| 5 — Visualization | Line, bar, histogram, box, scatter |
-| 6 — Grouping & Aggregation | `groupby`, `agg`, `sum`, `mean`, `count` |
-| 7 — Probability | Complement, addition, conditional probability and Bayes using invoice frequencies |
+| Lecture                    | Implemented examples                                                              |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| 1 — Data Analytics         | Sales questions and business KPIs                                                 |
+| 2 — Understanding Data     | Excel load, DataFrame, basic statistics                                           |
+| 3 — Data Preprocessing     | Missing values, duplicate diagnostics, type conversions, valid-sales filtering    |
+| 4 — Skewness & Kurtosis    | Pandas `skew()` / `kurt()`                                                        |
+| 5 — Visualization          | Line, bar, histogram, box, scatter                                                |
+| 6 — Grouping & Aggregation | `groupby`, `agg`, `sum`, `mean`, `count`                                          |
+| 7 — Probability            | Complement, addition, conditional probability and Bayes using invoice frequencies |
 
 ## Data rules and limitations
 
@@ -134,16 +156,19 @@ edit the record and confirm the change remains after restart.
 ## Project files
 
 ```text
-app.py                 Streamlit UI
-database.py            SQL Server data access
+app.py                 Streamlit UI, login gate, per-user pages
+auth.py                Salted password hashing and account rules
+database.py            SQL Server data access, users, per-user sales
 analysis.py            Pandas analytics and probability
 seed_data.py           Full import, batched and resumable
-sql/schema.sql         Create/upgrade SQL Server schema
+sql/schema.sql         Create/upgrade SQL Server schema (incl. Users)
 data/README.md         Original dataset attribution
 requirements.txt       Python packages
 .env.example           Configuration example (no secrets)
 .gitignore             Ignores local environment/data files
 README.md              Project overview and setup
+tests/                 pytest checks for analysis.py and auth.py
+.github/workflows/ci.yml   Runs the tests on every push
 ```
 
 ## Dataset attribution

@@ -1,8 +1,8 @@
 """Import the complete UCI Online Retail workbook into SQL Server.
 
-The source file has 541,909 rows. Unlike the earlier sample importer, this
-script retains ALL rows, including negative prices/quantities and missing
-optional fields. It commits in batches and can resume an interrupted import.
+The source file has 541,909 rows. This script retains ALL rows, including
+negative prices/quantities and missing optional fields. It commits in
+batches and can resume an interrupted import.
 
 Before running:
   1. Execute the CURRENT sql/schema.sql in SSMS (schema upgrade).
