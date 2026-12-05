@@ -15,6 +15,6 @@ jobs:
       - name: Install test dependencies
         run: pip install pandas numpy pytest
       - name: Syntax check every Python file
-        run: python -m py_compile app.py auth.py database.py analysis.py seed_data.py
+        run: python -m py_compile app.py auth.py database.py analysis.py seed_data.py run_schema.py
       - name: Run tests
         run: pytest -q

@@ -76,6 +76,9 @@ tracking column to resume interrupted imports. It does not delete existing sales
 It also creates the `dbo.Users` table and the `OwnerUsername` column used by
 the login page; run it again after upgrading from a version without them.
 
+Without SSMS, the same file can be run from the project root instead:
+`.\.venv\Scripts\python.exe run_schema.py`.
+
 ### 2. Import the FULL original dataset
 
 Download the original source from
@@ -159,8 +162,9 @@ Register a second user and confirm the first user's records are not visible.
 app.py                 Streamlit UI, login gate, per-user pages
 auth.py                Salted password hashing and account rules
 database.py            SQL Server data access, users, per-user sales
-analysis.py            Pandas analytics and probability (modified in this pack: IQR outlier diagnostics)
+analysis.py            Pandas analytics and probability (modified in this pack: IQR outlier diagnostics, correlation_matrix (v2.1))
 seed_data.py           Full import, batched and resumable
+run_schema.py          Run sql/schema.sql from the terminal (no SSMS needed)
 sql/schema.sql         Create/upgrade SQL Server schema (incl. Users)
 data/README.md         Original dataset attribution
 requirements.txt       Python packages

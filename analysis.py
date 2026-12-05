@@ -98,6 +98,17 @@ def probability_table(df, country="United Kingdom"):
     }
 
 
+def correlation_matrix(df, columns):
+    """Correlation matrix rounded to 2 decimals, with -0.0 shown as 0.0.
+
+    A tiny negative correlation (e.g. -0.004) rounds to -0.0, which formats
+    as "-0.00" on the heatmap. Replacing exact zeros with +0.0 keeps the
+    display clean ("0.00"); every other value is unchanged.
+    """
+    corr = df[list(columns)].corr(numeric_only=True).round(2)
+    return corr.mask(corr == 0, 0.0)
+
+
 def iqr_outlier_count(series):
     """Count IQR outliers in a numeric series (lecture 3 diagnostic).
 

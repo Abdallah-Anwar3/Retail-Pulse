@@ -19,7 +19,7 @@ from database import (
 from analysis import (
     prepare, valid_sales, kpis, monthly_revenue, top_products,
     sales_by_country, statistical_summary, probability_table,
-    iqr_outlier_count
+    iqr_outlier_count, correlation_matrix
 )
 
 st.set_page_config(page_title="RetailPulse", page_icon="📊", layout="wide")
@@ -53,7 +53,7 @@ def show_auth_page():
                                "sql/schema.sql in SSMS first.")
                 else:
                     st.session_state.username = username.strip()
-                    st.success(f"Account created. Welcome, {username.strip()}!")
+                    st.session_state.flash = f"Account created. Welcome, {username.strip()}!"
                     st.rerun()
     else:
         if st.button("Login", type="primary"):
@@ -109,6 +109,12 @@ def refresh_data():
 
 
 raw = get_data()
+# One-time message (e.g. "Account created", add/edit/delete confirmations)
+# shown after an action that reruns the page — a plain st.success here would
+# vanish on the immediate rerun. Rendered once, on whichever page lands.
+if st.session_state.get("flash"):
+    st.success(st.session_state.flash)
+    del st.session_state.flash
 view = st.sidebar.radio("Pages", ["Dashboard", "Data Management", "Statistical Analysis"])
 st.sidebar.caption(f"Rows stored: {len(raw):,} | SQL Server")
 st.sidebar.info("Sales KPIs exclude cancelled invoices, negative quantities and zero-price items.")
@@ -183,8 +189,14 @@ if view == "Dashboard":
         if other_revenue > 0:
             labels.append("Other")
             values.append(other_revenue)
-        fig, ax = plt.subplots(figsize=(7, 4))
-        ax.pie(values, labels=labels, autopct="%1.1f%%", startangle=90)
+        fig, ax = plt.subplots(figsize=(8, 4))
+        # No text on the pie itself: with the UK at ~85% the other slices are
+        # slivers, so any in-pie labels pile up on each other. Every share is
+        # shown in the legend on the right instead ("Country — XX.X%").
+        legend_labels = [f"{label} — {value / total_revenue * 100:.1f}%"
+                         for label, value in zip(labels, values)]
+        wedges, _ = ax.pie(values, startangle=90)
+        ax.legend(wedges, legend_labels, loc="center left", bbox_to_anchor=(1, 0.5))
         ax.axis("equal")
         fig.tight_layout()
         st.pyplot(fig)
@@ -192,11 +204,6 @@ if view == "Dashboard":
     st.caption("Historical data is from 2010–2011; manual demonstration entries are tagged separately.")
 
 elif view == "Data Management":
-    # One-time confirmation shown after add/edit/delete (the action reruns the
-    # page, so a plain st.success here would vanish before the user sees it).
-    if st.session_state.get("flash"):
-        st.success(st.session_state.flash)
-        del st.session_state.flash
     st.subheader("Add a Sales Record")
     with st.form("new_sale", clear_on_submit=True):
         c1, c2 = st.columns(2)
@@ -279,34 +286,59 @@ else:
         st.write("**Outlier diagnostics (IQR rule): Quantity**")
         st.metric("IQR outliers (Quantity)", f"{out_count:,}")
         st.caption(f"Bounds: Q1 − 1.5×IQR = {out_lower:,.2f}, Q3 + 1.5×IQR = {out_upper:,.2f}. "
+                   f"In practice, outliers here are Quantity > {out_upper:,.2f}. "
                    "Outliers are counted only — no rows are removed.")
         st.write("**Pandas statistical summary**")
         stats = statistical_summary(raw)
         st.dataframe(pd.DataFrame({"Statistic": list(stats), "Value": list(stats.values())}),
                      hide_index=True, use_container_width=True)
+        # Display cap at the 99th percentile: nearly all the mass is near 0
+        # while the max is ~81k, so the full-range axis squashes the
+        # distribution into one thin sliver. Display limit only — the data,
+        # the stats table and the full-range numbers are unchanged.
+        q_cap = float(s["Quantity"].quantile(0.99))
+        q_share = float((s["Quantity"] <= q_cap).mean() * 100)
+        q_min, q_max = float(s["Quantity"].min()), float(s["Quantity"].max())
         st.write("**Histogram and Box Plot: Quantity**")
-        a, b = st.columns(2)
-        with a:
-            fig, ax = plt.subplots(figsize=(6, 3))
-            sns.histplot(s["Quantity"], bins=30, ax=ax)
-            ax.set_xlabel("Quantity")
-            st.pyplot(fig)
-            plt.close(fig)
-        with b:
-            fig, ax = plt.subplots(figsize=(6, 3))
-            sns.boxplot(x=s["Quantity"], ax=ax)
-            ax.set_xlabel("Quantity")
-            st.pyplot(fig)
-            plt.close(fig)
-        st.write("**Scatter Plot: Unit Price vs. Quantity (sample)**")
         fig, ax = plt.subplots(figsize=(9, 3))
-        sns.scatterplot(data=s.sample(n=min(1000, len(s)), random_state=42),
-                        x="UnitPrice", y="Quantity", alpha=.5, ax=ax)
+        # binrange must match the display cap: without it the 30 bins are
+        # computed over the full 1–80,995 range and the 0–100 view shows a
+        # single giant bar (the first bin). Binning is display-only here.
+        sns.histplot(s["Quantity"], bins=30, binrange=(0, q_cap), ax=ax)
+        ax.set_xlim(0, q_cap)
+        # Log count axis: the first bin holds ~99% of rows, so a linear axis
+        # draws one giant bar and hides the decay of the tail entirely.
+        ax.set_yscale("log")
+        ax.set_xlabel("Quantity")
+        ax.set_ylabel("Count (log scale)")
         st.pyplot(fig)
         plt.close(fig)
+        fig, ax = plt.subplots(figsize=(9, 3))
+        sns.boxplot(x=s["Quantity"], ax=ax)
+        ax.set_xlim(0, q_cap)
+        ax.set_xlabel("Quantity")
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(f"Quantity ≤ {q_cap:,.0f} shown — {q_share:.1f}% of valid rows; "
+                   f"full range {q_min:,.0f}–{q_max:,.0f}. Count axis is log scale. "
+                   "Display limit only; no data changed.")
+        st.write("**Scatter Plot: Unit Price vs. Quantity (sample)**")
+        sample = s.sample(n=min(1000, len(s)), random_state=42)
+        px_cap = float(sample["UnitPrice"].quantile(0.99))
+        py_cap = float(sample["Quantity"].quantile(0.99))
+        px_share = float(((sample["UnitPrice"] <= px_cap)
+                          & (sample["Quantity"] <= py_cap)).mean() * 100)
+        fig, ax = plt.subplots(figsize=(9, 3))
+        sns.scatterplot(data=sample, x="UnitPrice", y="Quantity", alpha=.5, ax=ax)
+        ax.set_xlim(0, px_cap)
+        ax.set_ylim(0, py_cap)
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(f"Unit Price ≤ £{px_cap:,.2f} and Quantity ≤ {py_cap:,.0f} shown — "
+                   f"{px_share:.1f}% of sampled rows. Display limit only; no data changed.")
         st.write("**Correlation Heatmap: Quantity, Unit Price, Total Sales**")
         fig, ax = plt.subplots(figsize=(6, 4))
-        sns.heatmap(s[["Quantity", "UnitPrice", "TotalSales"]].corr(),
+        sns.heatmap(correlation_matrix(s, ["Quantity", "UnitPrice", "TotalSales"]),
                     annot=True, fmt=".2f", cmap="Blues", ax=ax)
         st.pyplot(fig)
         plt.close(fig)

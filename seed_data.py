@@ -13,7 +13,6 @@ Run:
   python seed_data.py --file "data/Online Retail.xlsx"
 """
 import argparse
-from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 

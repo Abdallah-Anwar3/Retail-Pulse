@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from analysis import (
+    correlation_matrix,
     iqr_outlier_count,
     kpis,
     monthly_revenue,
@@ -106,3 +107,28 @@ def test_iqr_outlier_count_constant_series():
     assert count == 0
     assert lower == pytest.approx(5.0)
     assert upper == pytest.approx(5.0)
+
+
+def test_correlation_matrix_removes_negative_zero():
+    # Two independent series whose Pearson correlation is a tiny negative
+    # number (-0.000188): .round(2) turns it into -0.0, which the heatmap
+    # would print as "-0.00". The helper must normalise it to +0.0.
+    rng = np.random.default_rng(40)
+    frame = pd.DataFrame({"a": rng.normal(size=400), "b": rng.normal(size=400)})
+    corr = correlation_matrix(frame, ["a", "b"])
+    value = corr.loc["a", "b"]
+    assert value == 0.0
+    assert not np.signbit(value)  # -0.0 would fail here
+    assert corr.loc["a", "a"] == 1.0
+    assert corr.loc["b", "b"] == 1.0
+
+
+def test_correlation_matrix_keeps_other_values():
+    frame = pd.DataFrame({
+        "a": [1, 2, 3, 4, 5, 6, 7, 8],
+        "b": [1, 2, 3, 4, 5, 6, 7, 8],
+        "c": [8, 7, 6, 5, 4, 3, 2, 1],
+    })
+    corr = correlation_matrix(frame, ["a", "b", "c"])
+    assert corr.loc["a", "b"] == pytest.approx(1.0)
+    assert corr.loc["a", "c"] == pytest.approx(-1.0)
